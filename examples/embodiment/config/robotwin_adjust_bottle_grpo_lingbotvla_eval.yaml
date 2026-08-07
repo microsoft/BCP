@@ -1,0 +1,233 @@
+defaults:
+  - env/robotwin_adjust_bottle@env.train
+  - env/robotwin_adjust_bottle@env.eval
+  - model/lingbotvla@actor.model          
+  - training_backend/fsdp@actor.fsdp_config
+  - override hydra/job_logging: stdout
+
+hydra:
+  run:
+    dir: .
+  output_subdir: null
+  searchpath:
+    - file://${oc.env:EMBODIED_PATH}/config/
+
+cluster:
+  num_nodes: 1
+  component_placement:
+    actor, env, rollout: 0
+
+runner:
+  task_type: embodied
+  logger:
+    log_path: "../results"
+    project_name: rlinf
+    experiment_name: "robotwin_grpo_lingbotvla"
+    logger_backends: ["tensorboard"] # wandb, swanlab
+
+  max_epochs: 1000
+  max_steps: -1
+
+  only_eval: True
+  val_check_interval: 20
+  save_interval: 20
+
+  resume_dir: null # Optional: path to a saved checkpoint directory, such as 'checkpoints/global_step_10'. If not None, it will be used to resume training.
+  # ckpt_path: "path/to/global_step_xx/actor/model_state_dict/full_weights.pt"
+  ckpt_path: null
+
+algorithm:
+  normalize_advantages: True
+  kl_penalty: kl  # how to estimate kl divergence: kl or kl_penalty
+  group_size: 8
+  update_epoch: 2
+  rollout_epoch: 1
+  eval_rollout_epoch: 5 # set eval_rollout_epoch > 0 when enable runner.only_eval or runner.val_check_interval > 0
+
+  reward_type: action_level
+  logprob_type: token_level
+  entropy_type: token_level
+
+  adv_type: grpo
+  loss_type: actor
+  loss_agg_func: "token-mean"
+  kl_beta: 0.05
+  entropy_bonus: 0.05
+  clip_ratio_high: 0.28
+  clip_ratio_low: 0.2
+  clip_ratio_c: 3.0
+  value_clip: 0.2
+  huber_delta: 10.0
+  # ActionChunkLengthHead RL knobs (length-only RL, frozen backbone).
+  # Defaults reuse the action-side PPO hyperparameters.
+  length_loss_coef: 1.0
+  length_clip_ratio_low: ${algorithm.clip_ratio_low}
+  length_clip_ratio_high: ${algorithm.clip_ratio_high}
+  length_clip_ratio_c: null
+  length_entropy_bonus: ${algorithm.entropy_bonus}
+
+  gamma: 1.0
+  gae_lambda: 0.95
+
+  reward_coef: 5.0
+  filter_rewards: True
+  rewards_lower_bound: 0.1
+  rewards_upper_bound: 0.9
+
+ # params for rollout
+  sampling_params:
+    do_sample: True
+    temperature_train: 1.6
+    temperature_eval: -1 # -1 means do_sample=False during evaluation
+    top_k: -1
+    top_p: 1.0
+    repetition_penalty: 1.0
+
+  # length argument for autoregressive sampling
+  # max length means max amount of tokens to generate
+  length_params:
+    max_new_token: null
+    max_length: 1024
+    min_length: 1
+
+env:
+  group_name: "EnvGroup"
+
+  # Override the default values in env/robotwin_click_bell
+  train:
+    total_num_envs: 32
+    reward_coef: ${algorithm.reward_coef}
+    use_custom_reward: False
+    use_rel_reward: True
+    video_cfg:
+      save_video: False
+    max_episode_steps: 400
+    max_steps_per_rollout_epoch: 800
+    group_size: ${algorithm.group_size}
+    assets_path: "path/to/your/RoboTwin"
+    seeds_path: ${oc.env:REPO_PATH}/rlinf/envs/robotwin/seeds/train_seeds.json
+    enable_offload: True
+
+  eval:
+    total_num_envs: 24
+    use_custom_reward: False
+    use_rel_reward: True
+    auto_reset: False
+    ignore_terminations: False
+    max_episode_steps: 400
+    reward_coef: ${algorithm.reward_coef}
+    max_steps_per_rollout_epoch: 800
+    group_size: 1
+    use_fixed_reset_state_ids: False 
+    seed: 0
+    is_eval: True
+    assets_path: "path/to/your/RoboTwin"
+    seeds_path: ${oc.env:REPO_PATH}/rlinf/envs/robotwin/seeds/eval_clean_seeds_individual_120.json
+    # seeds_path: ${oc.env:REPO_PATH}/rlinf/envs/robotwin/seeds/eval_random_seeds_individual_120.json
+    video_cfg:
+      save_video: False
+      video_base_dir: ${runner.logger.log_path}/video/eval
+    enable_offload: True
+    task_config:
+      eval_mode: true
+      planner_backend: mplib
+      save_eval_video: true
+      eval_video_save_dir: ${runner.logger.log_path}/video/eval
+      # domain_randomization: # random
+      #   random_background: true
+      #   cluttered_table: true
+      #   clean_background_rate: 0.02
+      #   random_head_camera_dis: 0
+      #   random_table_height: 0.03
+      #   random_light: true
+      #   crazy_random_light_rate: 0.02
+      domain_randomization: # clean
+        random_background: false
+        cluttered_table: false
+        clean_background_rate: 1
+        random_head_camera_dis: 0
+        random_table_height: 0
+        random_light: false
+        crazy_random_light_rate: 0
+
+rollout:
+  group_name: "RolloutGroup"
+  backend: "huggingface"
+  enable_offload: True
+  collect_eval_data: False
+  pipeline_stage_num: 1
+  model:
+    model_type: "lingbotvla"
+    model_path: ${actor.model.model_path}
+    tokenizer_path: ${actor.model.tokenizer_path}
+    precision: ${actor.model.precision}
+
+actor:
+  group_name: "ActorGroup"
+  training_backend: "fsdp"
+  micro_batch_size: 4
+  global_batch_size: 512
+  seed: 1234
+  enable_offload: True
+
+  # Override the default values in model/lingbotvla
+  model:
+    model_path: "path/to/lingbot-vla-4b-posttrain-robotwin"
+    tokenizer_path: "path/to/Qwen2.5-VL-3B-Instruct"
+    model_type: "lingbotvla"
+    lingbotvla:
+      config_path: "path/to/lingbot-vla-4b-posttrain-robotwin"
+    value_type: ${algorithm.reward_type}  # 'action' or 'token'
+    action_dim: 14
+    use_proprio: True
+    proprio_dim: 14
+
+    num_action_chunks: 50
+    is_lora: False
+    max_prompt_length: 512
+
+    num_steps: 10              
+    noise_method: "flow_sde"   
+    noise_level: 0.7           
+    joint_logprob: False       
+    action_env_dim: 14         
+    add_value_head: False
+    safe_get_logprob: False
+
+    deterministic_eval_noise: True
+
+    length_head:
+      enabled: True
+      head_type: "bernoulli"   # "vanilla" (8-way softmax) | "bernoulli" (continuation chain)
+      num_classes: 8
+      execute_steps: [15, 20, 25, 30, 35, 40, 45, 50]
+      embed_dim: null      # null = use vlm proj_width
+      num_layers: 2
+      nhead: 8
+      dropout: 0.0
+      freeze_backbone: True
+      init_mode: "normal"
+      temperature_schedule: [[0, 1.0]]
+  optim:
+    lr: 5.0e-5
+    value_lr: 1.0e-5
+    adam_beta1: 0.9
+    adam_beta2: 0.999
+    adam_eps: 1.0e-05
+    weight_decay: 0.01
+    clip_grad: 1.0
+
+  # Override the default values in training_backend/fsdp
+  fsdp_config:
+    strategy: "fsdp"
+    gradient_checkpointing: True
+    mixed_precision:
+      param_dtype: ${actor.model.precision}
+      reduce_dtype: ${actor.model.precision}
+      buffer_dtype: ${actor.model.precision}
+
+reward:
+  use_reward_model: False
+
+critic:
+  use_critic_model: False
