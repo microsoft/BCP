@@ -94,7 +94,7 @@ class AsyncOnlineSearchClient:
             "Content-Type": "application/json",
         }
         self.logger.info(
-            f"Initialized Serper API client with key: {self.serper_api_key[:8]}..."
+            f"Initialized Serper API client with key..."
         )
 
         # Jina API
@@ -106,7 +106,7 @@ class AsyncOnlineSearchClient:
             )
         if self.use_jina:
             self.logger.info(
-                f"Initialized Jina API client with key: {self.jina_api_key[:8]}..."
+                f"Initialized Jina API client with key..."
             )
 
         # Web page cache
