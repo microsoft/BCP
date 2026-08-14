@@ -166,7 +166,7 @@ If you find our work useful, please consider citing our paper:
 ```bibtex
 @article{xu2026continue,
   title={Continue or Replan? Bernoulli-Continuation Policy Learning for Adaptive Horizon Execution},
-  author={Weichen Xu, Zhenhua Liu, Lin Luo, Yaobo Liang, Chengtang Yao, Qingyu Mei, Jian Cao, Xixin Cao, Xing Zhang, Jiaolong Yang, Baining Guo},
+  author={Xu, Weichen and Liu, Zhenhua and Luo, Lin and Liang, Yaobo and Yao, Chengtang and Mei, Qingyu and Cao, Jian and Cao, Xixin and Zhang, Xing and Yang, Jiaolong and Guo, Baining},
   journal={arXiv preprint arXiv:2608.03483},
   year={2026}
 }
